@@ -144,13 +144,11 @@ def parse_li(element, key, raw_html):
         uin = str(anchor.get("link") or "").removeprefix("nameCard_")
         anchor.string = (f"{Tools.NAME_OPEN}{uin}{Tools.NAME_SEP}"
                          f"{anchor.get_text()}{Tools.NAME_CLOSE}")
-    raw_text = (
-        text_element.get_text()
-        .replace("\xa0", " ")
-        .replace("​", "")
-        .replace("﻿", "")
-        .strip()
-    )
+    # 服务端把正文空格渲染成 <br/>（「98 2」→「98<br/>2」）；get_text() 直接扁平化会把
+    # 两段黏成「982」（真库实测）。先把 br 换成空格再扁平化。
+    for _br in text_element.find_all("br"):
+        _br.replace_with(" ")
+    raw_text = text_element.get_text()
     # 用正则剥离点赞/评论前缀，还原真实的已删除说说内容（保留转发链）
     clean_text = re.sub(
         r"^.*?(赞了|评论了|回复了|留言|赞过|查看了|觉得很赞|访问了空间|在照片中圈了你)[：:\s]*",
@@ -178,7 +176,7 @@ def parse_li(element, key, raw_html):
 
 
 def parse_comments(element, put_time):
-    """li 里的评论/回复 → [[时间, 正文, 昵称, uin], ...]；没有则空表。
+    """li 里的评论/回复 → [[时间, 正文, 昵称, uin, 回复对象名?], ...]；没有则空表。
 
     pc 互动流只回事件，但评论正文就在**同一条 li 的留档 HTML** 里：每个 `.comments-content`
     是一句「昵称 : 正文」（回复是「昵称 回复 某人 : 正文」）。不捞它，渲染时评论卡只剩
@@ -186,6 +184,9 @@ def parse_comments(element, put_time):
 
     时间一律用**评论人自己的** `.comments-op`；取不到退化成事件时间（比留空好，渲染器不按
     时间匹配）。`get_text()` 前先摘掉 .comments-op，否则时间戳会混进正文。
+
+    第 5 列是**回复对象名**（「回复 张三」的那个人，扁平化后就没边界了，扁平化前抓下来）；
+    一级评论该列为空。comments JSON 是数组、按位置索引，多一列不影响旧读法（len(c)>=4）。
     """
     rows = []
     for block in element.select(".comments-content"):
@@ -201,13 +202,24 @@ def parse_comments(element, put_time):
         nickname = anchor.get_text().strip() if anchor is not None else ""
         if anchor is not None:
             anchor.decompose()
-        # 剩下的是「 : 正文」或「 回复 某人 : 正文」；只剥到第一个冒号为止，
-        # 正文自己带冒号（「提示：答案有误」）不能一起切掉。
-        said = re.sub(r"^[^：:]{0,40}?[：:]\s*", "", block.get_text().replace("\xa0", " ").strip())
+        flat = block.get_text().replace("\xa0", " ").strip()
+        # 「回复 某人 : 正文」：回复对象名在「回复」与冒号之间（扁平化后唯一可靠的边界）。
+        # 只剥到第一个冒号为止，正文自己带冒号（「提示：答案有误」）不能一起切掉。
+        reply_to = None
+        m = re.match(r"^回复\s*(\S{1,32}?)\s*[：:]", flat)
+        if m:
+            reply_to = m.group(1)
+        said = re.sub(r"^[^：:]{0,40}?[：:]\s*", "", flat)
         said = said.strip()
         if not said:
-            continue
-        rows.append([op_time or put_time, said, nickname or None, uin or None])
+            # 无文字但有评论贴图（comments-thumbnails）：正文丢成「[图片评论]」占位，
+            # 否则渲染时事件行只剩动作词「评论」两字（真库崔海山 2018-10-31 那条）。
+            if block.select_one(".comments-thumbnails"):
+                said = "[图片评论]"
+            else:
+                continue
+        rows.append([op_time or put_time, said, nickname or None, uin or None,
+                     reply_to])
     return rows
 
 
@@ -419,11 +431,15 @@ def build_posts(store):
         h = Aggregate.parse_feed_key(r[0])[1]
         if h and len(r[2] or "") > len(bodies.get(h, "")):
             bodies[h] = (r[2] or "").strip()
+    # mood 锚（24hex）走既有 alias 路径。photo 锚（p:相册id）**不**进 alias——相册 id 只能证明
+    # 「同一个相册」，不能证明「同一次上传/同一条动态」，按它合并会把同相册不同时间的帖子
+    # 全并成一张（真库实测相册 16 帖被并成 2 帖，用户报「相册没了」）；重复卡片优于丢帖。
+    # （Daily life 那类拆卡的正解是键形修正——parse_feed_key 已认识相册评论键，见 AggregateUtil。）
+    hints = {k: (mid[-10:] if not mid.startswith("p:") else None) for k, mid in mids}
+    hints = {k: v for k, v in hints.items() if v}
     alias = Aggregate.hash_alias(
-        [(Aggregate.parse_feed_key(k)[1], mid[-10:]) for k, mid in mids], bodies)
-    # 键形烂到 parse_feed_key 认不出的行（真库 10 行 27 位、夹非 hex 字符）只能靠留档的时刻
-    # id 定位——alias 按 hash 连边，这些行压根没解出 hash。
-    hints = {k: mid[-10:] for k, mid in mids}
+        [(Aggregate.parse_feed_key(k)[1], mid[-10:]) for k, mid in mids
+         if not mid.startswith("p:")], bodies)
 
     # 按 group_key 取键，不能按 orig：无 hash 的兜底组（`c:` 内容 / `u:` key）orig 全是空串，
     # 按 orig 建字典会把它们全塌成一条，除最后一条外静默消失——实测丢 392 条，其中 203 条
@@ -569,6 +585,7 @@ def save_data(store, open_result=True, skip_pics=False, force_pics=False):
         session.uin,
         user_nickname,
         pic_dir=pic_save_path,
+        friends=all_friends,
     )
 
     Tools.show_author_info()
@@ -922,10 +939,6 @@ def main():
         if args.fix_times:
             # 旧写法的过渡别名：--fix-times → --maintain times
             args.maintain = "times"
-        if args.maintain in ("actors", "mobile", "times"):
-            runner = {"actors": run_backfill_actors, "mobile": run_rekey_mobile,
-                      "times": run_fix_times}[args.maintain]
-            sys.exit(0 if runner(uin) else 2)
         if args.maintain in ("actors", "mobile", "times"):
             runner = {"actors": run_backfill_actors, "mobile": run_rekey_mobile,
                       "times": run_fix_times}[args.maintain]

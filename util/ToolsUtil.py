@@ -133,7 +133,7 @@ def show_author_info():
 
     print(CYAN + author_art + RESET)
 
-    author_info = f"{YELLOW}Forked from{RESET} {BLUE}bilibili@高数带我飞{RESET} {YELLOW}getqzone v1.0.1{RESET}"
+    author_info = f"{YELLOW}Forked from{RESET} {BLUE}bilibili@高数带我飞{RESET} {YELLOW}getqzone v1.1.0{RESET}"
     print(author_info)
     print(f"{RED}Always free and open-source!{RESET}")
 
@@ -236,10 +236,21 @@ def safe_strptime(date_str):
 # 昵称哨兵：parse_li 在 get_text() 前裹上原文并记下 uin（uin 在 q_namecard 的 link 里，
 # 扁平化后就没有了）。私用区字符，正文不会自然出现。
 # 形如 \ue000uin\ue002昵称\ue001；uin 缺（老库行、非 q_namecard）时退化成 \ue000昵称\ue001。
-NAME_OPEN = ""
-NAME_SEP = ""
-NAME_CLOSE = ""
+# **注意 U+E000~E002 落在 html.escape 的转义表里**：任何「先 html.escape 再拿裸哨兵
+# str.replace/find」的代码都永远找不到它们（网页版渲染器踩过，整页昵称样式全丢）——
+# 哨兵文本一旦过了 escape，匹配必须用下面 _ESC_NAME_SPAN 那份「转义形」正则。
+NAME_OPEN = "\ue000"
+NAME_SEP = "\ue002"
+NAME_CLOSE = "\ue001"
 _NAME_SPAN = re.compile(NAME_OPEN + "(?:([^" + NAME_SEP + "]*)" + NAME_SEP + ")?(.*?)" + NAME_CLOSE, re.S)
+
+# 转义形的哨兵（html.escape 之后文本里的样子），供必须在转义文本上工作的代码用。
+_ESC_OPEN = html.escape(NAME_OPEN, quote=False)
+_ESC_SEP = html.escape(NAME_SEP, quote=False)
+_ESC_CLOSE = html.escape(NAME_CLOSE, quote=False)
+_ESC_NAME_SPAN = re.compile(
+    _ESC_OPEN + "(?:([^" + _ESC_SEP + "]*)" + _ESC_SEP + ")?(.*?)" + _ESC_CLOSE
+)
 
 
 def split_names(text):

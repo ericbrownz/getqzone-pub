@@ -2,7 +2,7 @@
 
 Logs in to QQ Zone via QR code, pulls your historical interaction feed and visible moments, and exports them to Excel, an offline HTML page, and local images. Every batch is written to a local SQLite store as it arrives, so an interrupted run loses nothing.
 
-Fork of [GetQzonehistory](https://github.com/LibraHp/GetQzonehistory) v1.0.0, released here as v1.0.1. Upstream was archived on 2026-09-04 — its source removed, and its README left pointing at [Gaoshu705/QzoneArchive](https://github.com/Gaoshu705/QzoneArchive), a Rust/Tauri + Vue 3 desktop app that lost its source the same day. This fork is the surviving copy of the original Python CLI. Architectural ideas from QzoneArchive (SQLite archive store, cursor-based pagination, rate-limit windows, skip-and-retry on bad pages) are carried over here; see [docs/01-qzonearchive-comparison.md](docs/01-qzonearchive-comparison.md) for the side-by-side review.
+Fork of [GetQzonehistory](https://github.com/LibraHp/GetQzonehistory) v1.0.0, released here as v1.1.0. Upstream was archived on 2026-09-04 — its source removed, and its README left pointing at [Gaoshu705/QzoneArchive](https://github.com/Gaoshu705/QzoneArchive), a Rust/Tauri + Vue 3 desktop app that lost its source the same day. This fork is the surviving copy of the original Python CLI. Architectural ideas from QzoneArchive (SQLite archive store, cursor-based pagination, rate-limit windows, skip-and-retry on bad pages) are carried over here; see [docs/01-qzonearchive-comparison.md](docs/01-qzonearchive-comparison.md) for the side-by-side review.
 
 ## Outputs
 
@@ -55,7 +55,7 @@ Three ways to run, pick by what you're comfortable with:
 
    ```shell
    uv tool install getqzone-pub   # wheel from the release, or:
-   uv tool install /path/to/getqzone-1.0.1-py3-none-any.whl
+   uv tool install /path/to/getqzone-1.1.0-py3-none-any.whl
    getqzone --help
    ```
 

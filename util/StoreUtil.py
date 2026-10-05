@@ -14,6 +14,7 @@ C1 断点仍走 ResumeUtil 的 JSON 文件，不迁库（SQLite 版按 docs/02 �
 """
 import json
 import os
+import re
 import sqlite3
 import time
 
@@ -301,11 +302,15 @@ class Store:
         return out
 
     def moment_ids(self, source):
-        """[(feed_key, 24 位规范时刻 id), ...]：留档 HTML `data-detailurl=".../mood/<id>."` 的 id。
+        """[(feed_key, 时刻/相册锚点), ...]：留档里的「原动态锚点」，前缀区分两类。
 
-        只回 24 字节而非整段 raw_json：raw_json 约 4~12 KB/行，pc 有留档的 5000+ 行整读是几十
-        MB，聚合层只要这一小段（`instr` 找第一处 `/mood/`，实测与 Python 正则逐字相同，5377/5377）。
-        不是 24 位十六进制的行跳过：那说明第一处 `/mood/` 后面不是规范 id，这些行回退用键形。
+        两种锚点（同一列返回，聚合层各自消费）：
+          mood   `/mood/<24hex>`——说说动态的规范时刻 id，SQL instr 抠（快，5377/5377）；
+          photo  `/photo/<相册id>`——相册动态没有 mood 链，detailurl 只带相册 id（base62）。
+                 相册下每张照片的点赞键 hash 各不相同，只有相册 id 能把同一条相册动态的
+                 全部行连成一组（真库 Daily life 一个相册曾被拆成 7 张卡）。
+        photo 锚点加 `p:` 前缀（base62 与 10 位数字 hash 天然不撞），Python 正则抠，
+        只扫 LIKE '%/photo/%' 的行。
         """
         out = []
         for feed_key, mid in self.conn.execute(
@@ -314,6 +319,13 @@ class Store:
             mid = mid or ""
             if len(mid) == 24 and all(c in "0123456789abcdef" for c in mid):
                 out.append((feed_key, mid))
+        photo_re = re.compile(r"/photo/([0-9A-Za-z]{10,24})(?:[/!\"?]|$)")
+        for feed_key, raw in self.conn.execute(
+                "SELECT feed_key, raw_json FROM feeds "
+                "WHERE source=? AND raw_json LIKE '%/photo/%'", (source,)):
+            matched = photo_re.search(raw or "")
+            if matched:
+                out.append((feed_key, "p:" + matched.group(1)))
         return out
 
     def count(self, source=None):

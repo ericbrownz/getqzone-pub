@@ -23,6 +23,10 @@ import util.DeepUtil as Deep
 # 即 `h:` 组用的 hash。后缀放到 3 位会让重复变多（键编码的是另一个 24 位 id），故取 ≤2 位。
 _MOMENT_KEY_NO_SEP = re.compile(r"[0-9a-f]{24}[^_&]{0,2}\Z")
 _MOMENT_KEY_SEQ = re.compile(r"\d+_([0-9a-f]{24})\Z")
+# 相册评论键（真库 2 条）：`{uin}_{19位混合}`，中段是「hex 前缀 + 原动态 10 位 hash」——
+# 尾 10 位与同一条相册的点赞键第三段逐字相同（2026-10-05 实测）。24hex 时刻键之外的一种
+# 相册侧键形，不认的话同一条相册的评论会脱离点赞组、裂成独立一帖。
+_MOMENT_KEY_ALBUM_COMMENT = re.compile(r"\d+_([0-9A-Za-z]+\d{10})\Z")
 
 
 def parse_feed_key(feed_key):
@@ -44,6 +48,9 @@ def parse_feed_key(feed_key):
     if _MOMENT_KEY_NO_SEP.fullmatch(k):
         return None, k[14:24]
     m = _MOMENT_KEY_SEQ.fullmatch(k)
+    if m:
+        return None, m.group(1)[-10:]
+    m = _MOMENT_KEY_ALBUM_COMMENT.fullmatch(k)
     if m:
         return None, m.group(1)[-10:]
     return None, None
