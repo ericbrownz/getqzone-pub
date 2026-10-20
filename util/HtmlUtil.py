@@ -334,10 +334,14 @@ img{-webkit-user-drag:none}
 #top{
   position:sticky;top:0;z-index:50;
   display:flex;align-items:center;flex-wrap:wrap;
-  /* 横跨全宽（无角落）；内部两行再对齐主栏 640px。行间 6px：比原先 10px 略收，
-     因为第二行只剩分类 chips，松了会显得塌 */
-  gap:6px;
-  padding:10px 16px;
+  /* 横跨全宽（无角落）；内部各行再对齐主栏 640px。行距不走均一 gap，而是显式分层：
+     身份行 → 搜索 10px（.brand 的 row-gap）、搜索 → 分类 8px（这里 row-gap）、
+     外圈 12px——间距规模 6 < 8 < 10 < 12 单调递增，块才收得住。
+     行距必须写在这里：.toolbar 自己的 margin 会被下面 `#top > .toolbar` 的 margin:0 auto
+     按优先级压掉（旧版的 margin-top:2px 就是这么变成死代码的）。
+     底部比顶部少 2px：chips 是圆角胶囊，自带视觉留白，等距反而显得下坠 */
+  gap:8px 0;
+  padding:12px 16px 10px;
   background:color-mix(in srgb,var(--bg) 82%,transparent);
   -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
   border-bottom:1px solid var(--line-soft);
@@ -347,12 +351,16 @@ img{-webkit-user-drag:none}
 }
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.2px;width:100%}
 .brand .spring{flex:1}
-.brand-t{font-size:15px;white-space:nowrap}
+/* .srow 是「搜索框 + 匹配计数」容器：宽屏 display:contents 让两者仍是 .brand 的直接
+   flex 项（与不包容器逐像素一致）；窄屏（见 ≤640 媒体查询）才整块下沉成第二行 */
+.srow{display:contents}
+/* 昵称超长时截断让位：min-width:0 才允许 flex 收缩，否则 nowrap 文本把右侧按钮挤出屏 */
+.brand-t{font-size:15px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand #q{flex:1 1 160px;max-width:300px}
 #qcount{white-space:nowrap}
-#me-face{width:30px;height:30px;border-radius:50%;object-fit:cover;background:var(--card-2);box-shadow:var(--shadow)}
-.brand .logo{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#8ab4f8);display:grid;place-items:center;color:#fff;font-size:14px;box-shadow:var(--shadow)}
-.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;margin-top:2px}
+#me-face{width:30px;height:30px;border-radius:50%;object-fit:cover;background:var(--card-2);box-shadow:var(--shadow);flex:none}
+.brand .logo{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#8ab4f8);display:grid;place-items:center;color:#fff;font-size:14px;box-shadow:var(--shadow);flex:none}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%}
 #q{
   flex:1 1 200px;min-width:140px;max-width:340px;height:34px;padding:0 14px;
   border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);
@@ -376,13 +384,15 @@ img{-webkit-user-drag:none}
   width:34px;height:34px;border:1px solid var(--line);border-radius:50%;
   background:transparent;cursor:pointer;font-size:15px;line-height:1;
   display:grid;place-items:center;transition:background .15s;
+  flex:none;   /* 窄屏不许压缩：旧版被 flex 挤成椭圆、挤出屏（见 ≤640 媒体查询） */
 }
-/* 相册模式按钮：2x2 四小方框（激活时填充主题色） */
+/* 相册模式按钮：2x2 四小方框（激活时填充主题色）——同样 flex:none，压扁会让四格变形 */
 #grid-mode{
   width:34px;height:34px;border:1px solid var(--line);border-radius:50%;
   background:transparent;cursor:pointer;
   display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:9px;
   transition:background .15s,border-color .15s;
+  flex:none;
 }
 #grid-mode i{background:var(--muted);border-radius:1.5px;transition:background .15s}
 #grid-mode:hover{background:var(--card)}
@@ -554,6 +564,30 @@ mark{background:color-mix(in srgb,#ffd54a 55%,transparent);color:inherit;border-
   #rail .tick,#lightbox,#lightbox img{transition:none}
   *{scroll-behavior:auto !important}
 }
+/* 窄屏（视口窄于内容栏）：页头收成两行——①头像 + 搜索 + 两个圆按钮 ②分类标签单行横滑。
+   昵称让位给下面的 hero（那里有一张 84px 大号昵称，吸顶栏不再重复）；分类横滑靠右缘露出
+   半个标签当可滚动的暗示，比折两行省 41px（手机屏很贵）。
+   搜索框**沿用桌面端的 300px 封顶**（窄屏不铺满）：跨断点时宽度不跳（641 与 640 都是 300），
+   长到 300 就停，剩下的空白由 #grid-mode 的 auto margin 吃掉、把圆按钮顶到右边。
+   搜索框与 .srow 都 flex-basis:0——换行判断只看理想尺寸，输入框默认宽（约 194px）会把
+   主题按钮顶到第二行（320px 实测）。标签横滑用负边距出血到屏幕边，首尾仍对齐 16px 主栏。 */
+@media (max-width:640px){
+  .brand{flex-wrap:wrap;row-gap:10px}
+  .brand-t{display:none}
+  .brand .spring{display:none}
+  /* gap:0 + 计数非空才给间距：没搜索时那句「匹配 N 条」是空 span，别让它把搜索框右缘缩进来 */
+  .srow{display:flex;order:0;flex:1 1 0;max-width:300px;gap:0;align-items:center;min-width:0}
+  #qcount:not(:empty){margin-left:10px}
+  .brand #q{flex:1 1 0;min-width:0;max-width:none}
+  #grid-mode{margin-left:auto}
+  #cats{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+  #cats::-webkit-scrollbar{display:none}
+  #cats button{flex:none}
+}
+/* 更窄（<340px）：搜索框至少要有 ~180px 才用得起来，头像让位（hero 里还有一张 84px 的） */
+@media (max-width:339px){
+  .brand #me-face,.brand .logo{display:none}
+}
 @media (max-width:560px){
   body{padding-right:var(--scrollbar-w)}
   #rail,#to-top{display:none}
@@ -568,8 +602,10 @@ mark{background:color-mix(in srgb,#ffd54a 55%,transparent);color:inherit;border-
     <img id="me-face" src="__AV__" alt="">
     <span class="logo" style="display:none">空</span>
     <span class="brand-t">__NICK__ 的时光轴</span>
-    <input id="q" type="search" placeholder="搜索全文…" autocomplete="off">
-    <span id="qcount"></span>
+    <div class="srow">
+      <input id="q" type="search" placeholder="搜索全文…" autocomplete="off">
+      <span id="qcount"></span>
+    </div>
     <span class="spring"></span>
     <button id="grid-mode" type="button" title="相册模式：浏览全部图片" aria-label="相册模式">
       <i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i>
@@ -994,6 +1030,14 @@ function syncRailTop(){
   document.documentElement.style.setProperty("--rail-top", topEl.offsetHeight + "px");
 }
 window.addEventListener("resize", syncRailTop);
+/* 滚动条真实占位：CSS 里 --scrollbar-w 只能拍一个 15px（max(0px,15px)），而叠加式滚动条
+   （macOS 默认 / VS Code 内置浏览器）实际占 0px——窄屏会白留 15px，左右边距不对称。
+   按实测值改写，body 右边距、右轨、气泡、回到顶部一起对齐。 */
+function syncScrollbarW(){
+  document.documentElement.style.setProperty(
+    "--scrollbar-w", Math.max(0, window.innerWidth - document.documentElement.clientWidth) + "px");
+}
+window.addEventListener("resize", syncScrollbarW);
 function visibleIdxs(){
   var out = [];
   for (var c = 0; c < current; c++){
@@ -1188,6 +1232,7 @@ window.addEventListener("resize", function(){ if (!scrubbing) syncKnob(); });
 
 /* 首屏 */
 syncRailTop();
+syncScrollbarW();
 applyFilter(false);
 </script>
 </body>

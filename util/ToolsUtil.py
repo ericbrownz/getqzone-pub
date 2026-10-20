@@ -133,7 +133,7 @@ def show_author_info():
 
     print(CYAN + author_art + RESET)
 
-    author_info = f"{YELLOW}Forked from{RESET} {BLUE}bilibili@高数带我飞{RESET} {YELLOW}getqzone v1.1.0{RESET}"
+    author_info = f"{YELLOW}Forked from{RESET} {BLUE}bilibili@高数带我飞{RESET} {YELLOW}getqzone v1.2.0{RESET}"
     print(author_info)
     print(f"{RED}Always free and open-source!{RESET}")
 
